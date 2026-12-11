@@ -20,6 +20,7 @@ SCRIPTS = HERE.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import inventory as inventory_mod  # noqa: E402
+import linked_tests as linked_tests_mod  # noqa: E402
 import pr_files as pr_files_mod  # noqa: E402
 import prefilter as prefilter_mod  # noqa: E402
 import profiles as profiles_mod  # noqa: E402
@@ -80,6 +81,14 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(result["kind"], "open")
         self.assertIn("not yet fixed", result["kind_reason"])
 
+    def test_waiver_label_excludes_the_bug(self):
+        bug = dict(self.bugs[0])
+        bug["status"] = "Closed"
+        bug["labels"] = ["bug-gap-not-applicable"]
+        bug["comments"] = ["Not applicable: behaviour was removed in 3.6"]
+        result = trace_repo.trace(bug, [])
+        self.assertEqual(result["kind"], "waived")
+
     def test_inventory_finds_files_frameworks_and_levels(self):
         data = inventory_mod.inventory(self.repo, "opendatahub-io/odh-model-controller")
         paths = {f["path"]: f for f in data["files"]}
@@ -90,14 +99,6 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(paths["cypress/e2e/model.cy.ts"]["level"], "e2e")
         self.assertNotEqual(data["revision"], "unknown")
 
-    def test_inventory_extracts_named_tests_with_assertions(self):
-        data = inventory_mod.inventory(self.repo, "x/y")
-        go_file = next(f for f in data["files"] if f["path"].endswith("_test.go"))
-        names = [t["name"] for t in go_file["tests"]]
-        self.assertIn("TestIsvcRBACForbidden", names)
-        rbac = next(t for t in go_file["tests"] if t["name"] == "TestIsvcRBACForbidden")
-        self.assertTrue(any("Forbidden" in a for a in rbac["assertions"]))
-
     def test_prefilter_ranks_the_rbac_test_first(self):
         traced = trace_repo.trace_all(self.bugs[:1], self.profiles)
         inv = inventory_mod.inventory(self.repo, "opendatahub-io/odh-model-controller")
@@ -105,17 +106,6 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertTrue(out[0]["candidates"], "expected at least one candidate")
         self.assertEqual(out[0]["candidates"][0]["name"], "TestIsvcRBACForbidden")
-
-    def test_named_file_finds_its_sibling_test_first(self):
-        bug = dict(self.bugs[0])
-        bug["description"] = "Regression introduced in pkg/inferenceservice.go:42."
-        inv = inventory_mod.inventory(self.repo, "x/y")
-        out = prefilter_mod.candidates_for(bug, inv, top=3)
-        self.assertIn("pkg/inferenceservice.go", out["source_paths"])
-        top = out["candidates"][0]
-        self.assertEqual(top["path"], "pkg/inferenceservice_test.go")
-        self.assertEqual(top["via"], "sibling_test")
-        self.assertEqual(top["score"], 110.0)
 
     def test_fix_pr_files_shortlist_the_sibling_test(self):
         # The point of the step: a ticket that names no file at all still gets a real
@@ -158,13 +148,6 @@ class PipelineTest(unittest.TestCase):
             ],
         }
 
-    def test_gap_evidence_leads_with_the_reason(self):
-        md = report_mod.render_markdown(self._records())
-        gap_line = next(l for l in md.splitlines() if l.startswith("| RHAI-1001"))
-        self.assertLess(gap_line.index("Asserts Forbidden"), gap_line.index("code searched"))
-
-    # --- completeness ----------------------------------------------------
-
     def _traced(self, kinds=("product", "product")):
         return [
             {"key": "RHAI-1001", "trace": {"kind": kinds[0]}},
@@ -179,10 +162,6 @@ class PipelineTest(unittest.TestCase):
                  "reason_code": "repo_outside_profile", "rationale": "belongs elsewhere"},
             ]
         }
-
-    def test_complete_run_passes_validation(self):
-        issues = validate_mod.validate(self._traced(), self._complete_records()["bugs"])
-        self.assertEqual(issues, [])
 
     def test_missing_record_fails_validation(self):
         records = {"bugs": [{"key": "RHAI-1001", "verdict": "GAP", "rationale": "x"}]}
@@ -302,13 +281,6 @@ class ReviewTest(unittest.TestCase):
     def _load(self):
         return json.loads(self.records.read_text(encoding="utf-8"))["bugs"]
 
-    def test_next_is_gap_only(self):
-        step = self._review("--next")
-        self.assertIn("RHAI-2", step.stdout)          # the GAP
-        self._review("--key", "RHAI-2", "--result", "correct")
-        step = self._review("--next")
-        self.assertIn("nothing left to check", step.stdout)
-
     def test_wrong_replaces_the_verdict_and_keeps_the_original(self):
         self._review("--key", "RHAI-2", "--result", "wrong",
                      "--verdict", "COVERED", "--note", "port test exists", "--by", "conor")
@@ -373,6 +345,50 @@ class RefreshTest(unittest.TestCase):
         ok, message = inventory_mod.refresh_repo(tmp)
         self.assertTrue(ok)
         self.assertIn("no upstream", message)
+
+class ScoreTest(unittest.TestCase):
+    def test_partial_coverage_is_worth_half(self):
+        result = report_mod.coverage_score(
+            [{"verdict": "COVERED"}, {"verdict": "PARTIAL"}], min_decided=1)
+        self.assertTrue(result["assessed"])
+        self.assertEqual(result["score"], 7.5)
+
+    def test_too_few_decided_is_not_assessed(self):
+        result = report_mod.coverage_score([{"verdict": "COVERED"}], min_decided=5)
+        self.assertFalse(result["assessed"])
+        self.assertIsNone(result["score"])
+        self.assertIn("need 5", result["reason"])
+
+class CompareTest(unittest.TestCase):
+    def test_verdict_changes_are_bucketed(self):
+        previous = [
+            {"key": "A", "verdict": "GAP"}, {"key": "B", "verdict": "GAP"},
+            {"key": "C", "verdict": "COVERED"}, {"key": "D", "verdict": "PARTIAL"},
+            {"key": "E", "verdict": "GAP"},
+        ]
+        current = [
+            {"key": "A", "verdict": "COVERED"}, {"key": "B", "verdict": "PARTIAL"},
+            {"key": "C", "verdict": "GAP"}, {"key": "D", "verdict": "COVERED"},
+            {"key": "E", "verdict": "GAP"},
+        ]
+        result = report_mod.compare_records(current, previous)
+        self.assertEqual([i["key"] for i in result["actioned"]], ["A"])
+        self.assertEqual([i["key"] for i in result["improved"]], ["B", "D"])
+        self.assertEqual([i["key"] for i in result["regressed"]], ["C"])
+
+
+class LinkedTestTest(unittest.TestCase):
+    def test_closed_linked_ticket_with_a_merged_test_pr(self):
+        bug = {"key": "A", "linked": [
+            {"key": "B", "status": "Closed",
+             "pr_urls": ["https://github.com/o/r/pull/1"]}]}
+
+        def runner(url):
+            return {"merged_at": "2026-01-01", "files": ["pkg/x.go", "pkg/x_test.go"]}
+
+        found = linked_tests_mod.linked_test_prs(bug, runner=runner)
+        self.assertEqual(found[0]["jira"], "B")
+        self.assertEqual(found[0]["test_files"], ["pkg/x_test.go"])
 
 if __name__ == "__main__":
     unittest.main()

@@ -161,19 +161,39 @@ link a separate bug report; the quality report is the deliverable.
      repo)" and continue.
    - **One or more matches** → audit each component using Steps 2–6 of
      `.claude/skills/bug-gap-auditor/SKILL.md` (collect closed Blocker bugs with the Cypress
-     label, trace, inventory, prefilter, judge, render). Write artefacts under
-     `.bug-gap-auditor/runs/<timestamp>/`.
+     label, including their Jira issue links, trace, inventory, prefilter, judge, render). Run
+     `cli.py linked-tests` after tracing so gaps with a linked merged test PR are flagged. Write
+     artefacts under `.bug-gap-auditor/runs/<timestamp>/`. Bugs labelled
+     `bug-gap-not-applicable` are excluded and are not shown in the report.
 
-2. **Summarise each component** into a Markdown section:
+2. **Score the coverage** and add it to the scorecard:
+   ```bash
+   python3 .claude/skills/bug-gap-auditor/cli.py score --records <run>/records.json --min-decided 5
+   ```
+   - If assessed, add a scorecard entry `Historical Bug Coverage` with the score and status
+     `"X covered + Y partial of Z decided (N gaps)"`, and include it at 10% in
+     `overall_score`.
+   - If not assessed, **omit** the dimension from the scorecard and renormalise the other
+     weights (never score it 0).
+
+3. **Compare with the previous run** so actioned gaps are visible:
+   ```bash
+   python3 .claude/skills/bug-gap-auditor/cli.py compare \
+     --current <run>/records.json --out <run>/comparison.md
+   ```
+   Insert the Actioned / Partially actioned / Regressed sections at the top of the coverage
+   section. A bug that was `GAP` and is now `COVERED` means a test was added.
+
+4. **Summarise each component** into a Markdown section:
    ```bash
    python3 .claude/skills/bug-gap-auditor/cli.py summary \
      --records <run>/records.json --component "<name>" \
      --repos <repos...> --out <run>/coverage-summary.md
    ```
 
-3. **Insert the section(s)** immediately after the **Critical Gaps** section and before **Quick
-   Wins**. **Do not** add them to the YAML scorecard and **do not** change `overall_score`.
-   Coverage is per-component; the section names the repos it covers.
+5. **Insert the section(s)** immediately after the **Critical Gaps** section and before **Quick
+   Wins**. **Do not** change the other dimension scores. Coverage is per-component; the section
+   names the repos it covers.
 
 ### Step 4: Static Analysis Assessment
 

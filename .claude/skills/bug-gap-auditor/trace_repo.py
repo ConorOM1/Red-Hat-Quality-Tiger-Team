@@ -33,6 +33,11 @@ _NON_REPO_SEGMENTS = {"issues", "pull", "tree", "blob", "releases", "actions", "
 # anything else is still open, and the recurrence question does not apply yet.
 RESOLVED_STATUSES = {"closed", "done", "resolved", "release pending", "verified"}
 
+# A ticket carrying this label is explicitly waived by a person: there is no meaningful test
+# gap to report, so it is excluded like a CVE. A comment must say why; the reason is carried
+# into the report rather than silently dropping the ticket.
+WAIVER_LABEL = "bug-gap-not-applicable"
+
 # Only CVE/GHSA image and dependency updates are excluded automatically: the fix is a version
 # bump and the registry is the oracle, so there is no behaviour to assert.
 #
@@ -173,6 +178,8 @@ def classify(bug):
             "reason": f"status is {status} — not yet fixed, so recurrence does not apply",
             "status": status,
         }
+    if WAIVER_LABEL in labels:
+        return {"kind": "waived", "reason": f"not applicable — {WAIVER_LABEL}"}
     for kind, pattern in NOISE_PATTERNS:
         if pattern.search(summary):
             return {"kind": "noise", "reason": f"matches {kind} pattern", "noise": kind}

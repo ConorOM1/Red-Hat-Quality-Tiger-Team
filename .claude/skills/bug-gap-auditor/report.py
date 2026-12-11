@@ -99,6 +99,133 @@ def rollup(records):
     }
 
 
+def coverage_score(records, min_decided=5):
+    """Turn verdict counts into a 0-10 coverage score, or 'not assessed' when too few decided.
+
+    Partial coverage is worth half. NOT TESTABLE and UNKNOWN are outside the denominator: they
+    say nothing about whether the team has tests for real failure modes.
+    """
+    counts = {}
+    for bug in records:
+        verdict = str(bug.get("verdict") or "UNKNOWN").upper()
+        counts[verdict] = counts.get(verdict, 0) + 1
+    covered = counts.get("COVERED", 0)
+    partial = counts.get("PARTIAL", 0)
+    gap = counts.get("GAP", 0)
+    decided = covered + partial + gap
+    result = {
+        "covered": covered, "partial": partial, "gap": gap, "decided": decided,
+        "not_testable": counts.get("NOT TESTABLE", 0), "unknown": counts.get("UNKNOWN", 0),
+        "min_decided": min_decided,
+    }
+    if decided < min_decided:
+        result.update(
+            assessed=False, score=None,
+            reason=f"only {decided} decided bug(s); need {min_decided} for a stable score")
+    else:
+        result.update(assessed=True, score=round(10.0 * (covered + 0.5 * partial) / decided, 1))
+    return result
+
+
+def compare_records(current, previous):
+    """Verdict changes between two runs of the same component, keyed by bug key.
+
+    A gap that is now covered means a test was added; that is the 'actioned' signal.
+    """
+    prev = {b.get("key"): b for b in previous}
+    out = {"actioned": [], "improved": [], "regressed": []}
+    for bug in current:
+        old = prev.get(bug.get("key"))
+        if not old:
+            continue
+        was = str(old.get("verdict") or "").upper()
+        now = str(bug.get("verdict") or "").upper()
+        entry = {
+            "key": bug.get("key"), "summary": bug.get("summary", ""),
+            "was": was, "now": now, "test_path": bug.get("test_path"),
+            "test_line": bug.get("test_line"), "assertion": bug.get("assertion"),
+        }
+        if was == "GAP" and now == "COVERED":
+            out["actioned"].append(entry)
+        elif (was == "GAP" and now == "PARTIAL") or (was == "PARTIAL" and now == "COVERED"):
+            out["improved"].append(entry)
+        elif was in ("COVERED", "PARTIAL") and now in ("GAP", "UNKNOWN"):
+            out["regressed"].append(entry)
+    return out
+
+
+def _comparison_markdown(data):
+    comp = data.get("comparison") or {}
+    lines = []
+    for bucket, title in (("actioned", "Actioned since the last run"),
+                          ("improved", "Partially actioned since the last run"),
+                          ("regressed", "Regressed since the last run")):
+        items = comp.get(bucket) or []
+        if not items:
+            continue
+        lines += ["", f"## {title} ({len(items)})", ""]
+        for item in items:
+            line = f"- `{item['key']}` — {item.get('summary', '')} ({item['was']} → {item['now']})"
+            if item.get("test_path"):
+                line += f" — now covered by `{item['test_path']}:{item.get('test_line')}`"
+            lines.append(line)
+    return lines
+
+
+def _comparison_html(data):
+    comp = data.get("comparison") or {}
+    sections = []
+    for bucket, title in (("actioned", "Actioned since the last run"),
+                          ("improved", "Partially actioned since the last run"),
+                          ("regressed", "Regressed since the last run")):
+        items = comp.get(bucket) or []
+        if not items:
+            continue
+        rows = "".join(
+            f'<li><a href="{esc(_jira_url(DEFAULT_JIRA, i.get("key", "")))}" rel="noreferrer">'
+            f'{esc(i.get("key"))}</a> — {esc(i.get("summary", ""))} '
+            f'({esc(i["was"])} → {esc(i["now"])})'
+            + (f' — now covered by <code>{esc(i["test_path"])}:{esc(str(i.get("test_line")))}</code>'
+               if i.get("test_path") else "")
+            + "</li>"
+            for i in items)
+        sections.append(f'<section class="more"><h2>{esc(title)} ({len(items)})</h2>'
+                        f"<ul>{rows}</ul></section>")
+    return "".join(sections)
+
+
+def _actioned_markdown(data):
+    items = [b for b in data.get("bugs") or []
+             if b.get("actioned_by") and str(b.get("verdict", "")).upper() in ("GAP", "PARTIAL")]
+    if not items:
+        return []
+    lines = ["", f"## Actioned — linked test PR, pending verification ({len(items)})", ""]
+    for bug in items:
+        for entry in bug["actioned_by"]:
+            files = ", ".join(f"`{f}`" for f in entry.get("test_files") or [])
+            lines.append(f"- `{bug.get('key')}` — linked `{entry.get('jira')}`; "
+                         f"{entry.get('pr')} adds {files}")
+    return lines
+
+
+def _actioned_html(data):
+    items = [b for b in data.get("bugs") or []
+             if b.get("actioned_by") and str(b.get("verdict", "")).upper() in ("GAP", "PARTIAL")]
+    if not items:
+        return ""
+    rows = ""
+    for bug in items:
+        for entry in bug["actioned_by"]:
+            files = ", ".join(f"<code>{esc(f)}</code>" for f in entry.get("test_files") or [])
+            rows += (f'<li><a href="{esc(_jira_url(DEFAULT_JIRA, bug.get("key", "")))}" '
+                     f'rel="noreferrer">{esc(bug.get("key"))}</a> — linked '
+                     f'<code>{esc(entry.get("jira"))}</code>; '
+                     f'<a href="{esc(entry.get("pr"))}" rel="noreferrer">{esc(entry.get("pr"))}</a> '
+                     f"adds {files}</li>")
+    return (f'<section class="more"><h2>Actioned — linked test PR, pending verification '
+            f'({len(items)})</h2><ul>{rows}</ul></section>')
+
+
 def exclusion_groups(data):
     """Excluded populations, as a list of {reason, count, keys}. Tolerates a single dict."""
     raw = data.get("excluded")
@@ -304,6 +431,8 @@ def render_markdown(data, jira_base=DEFAULT_JIRA):
             f"({stats['covered_pct_of_decided']}%). "
             f"NOT TESTABLE {counts['NOT TESTABLE']}, UNKNOWN {counts['UNKNOWN']}."
         )
+    lines.extend(_comparison_markdown(data))
+    lines.extend(_actioned_markdown(data))
     if data.get("incomplete"):
         issues = data["incomplete"]
         lines.append("")
@@ -557,6 +686,8 @@ code{{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}}
 covered {covered_n} of {decided_n} with a verdict ({judged_txt}) ·
 not testable {not_testable_n} · {stats['reviewed']} verdicts hand-checked{outside_html}</p>
 {excluded_html}
+{_comparison_html(data)}
+{_actioned_html(data)}
 <table><thead><tr><th>Bug</th><th>Component</th><th>Priority</th><th>Team</th><th>Repo</th><th>Verdict</th><th>Evidence</th><th>Checked</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table>
 {not_testable_section}

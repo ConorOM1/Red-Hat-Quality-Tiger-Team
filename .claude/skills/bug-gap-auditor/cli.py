@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import inventory as inventory_mod  # noqa: E402
+import linked_tests as linked_tests_mod  # noqa: E402
 import pr_files as pr_files_mod  # noqa: E402
 import prefilter as prefilter_mod  # noqa: E402
 import profiles as profiles_mod  # noqa: E402
@@ -136,15 +137,22 @@ def cmd_prefilter(args):
 def cmd_report(args):
     data = report_mod.load_records(args.records)
     data.setdefault("generated_at", None)
+    if args.previous:
+        previous = report_mod.load_records(args.previous)
+        data["comparison"] = report_mod.compare_records(
+            data.get("bugs") or [], previous.get("bugs") or [])
 
     if args.traced:
         traced = _read(args.traced)
         bugs = traced.get("bugs", traced if isinstance(traced, list) else [])
         # Who filed each ticket belongs to the report, not to the judge's memory.
         by_key = {b.get("key"): (b.get("trace") or {}).get("filed_by") for b in bugs}
+        linked_by = {b.get("key"): b.get("actioned_by") for b in bugs if b.get("actioned_by")}
         for record in data["bugs"]:
             if not record.get("filed_by") and by_key.get(record.get("key")):
                 record["filed_by"] = by_key[record["key"]]
+            if not record.get("actioned_by") and linked_by.get(record.get("key")):
+                record["actioned_by"] = linked_by[record["key"]]
         issues = validate_mod.validate(bugs, data["bugs"])
         if issues:
             print(f"INCOMPLETE: {len(issues)} problem(s) found; no report written.")
@@ -201,6 +209,80 @@ def _card_fix(lines, bug):
         lines.append("")
 
 
+def cmd_linked_tests(args):
+    data = _read(args.bugs)
+    bugs = data.get("bugs", data if isinstance(data, list) else [])
+    linked_tests_mod.enrich(bugs)
+    _write(args.out, data)
+    found = sum(1 for b in bugs if b.get("actioned_by"))
+    print(f"{found} bug(s) have a linked merged test PR")
+    return 0
+
+
+def cmd_compare(args):
+    current = report_mod.load_records(args.current)
+    previous_path = args.previous
+    if not previous_path:
+        candidate = _latest_previous(args.current, current.get("component"))
+        if not candidate:
+            print("no previous run for this component", file=sys.stderr)
+            return 1
+        previous_path = str(candidate)
+    previous = report_mod.load_records(previous_path)
+    result = report_mod.compare_records(current.get("bugs") or [], previous.get("bugs") or [])
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    lines = [f"# Compared with {previous_path}"]
+    lines.extend(report_mod._comparison_markdown({"comparison": result}))
+    text = "\n".join(lines).strip() + "\n"
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"wrote {args.out}")
+    else:
+        print(text)
+    return 0
+
+
+def _latest_previous(records_path, component):
+    """Newest earlier run for the same component, if one exists."""
+    path = Path(records_path)
+    try:
+        current_mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    best = None
+    for candidate in path.parent.parent.glob("*/records.json"):
+        if candidate.resolve() == path.resolve():
+            continue
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            mtime = candidate.stat().st_mtime
+        except (OSError, json.JSONDecodeError):
+            continue
+        if data.get("component") != component or mtime >= current_mtime:
+            continue
+        if best is None or mtime > best.stat().st_mtime:
+            best = candidate
+    return best
+
+
+def cmd_score(args):
+    data = report_mod.load_records(args.records)
+    result = report_mod.coverage_score(data.get("bugs") or [], min_decided=args.min_decided)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif result["assessed"]:
+        print(
+            f"Score: {result['score']}/10 — {result['covered']} covered + "
+            f"{result['partial']} partial of {result['decided']} decided "
+            f"({result['gap']} gaps)")
+        print("Formula: 10 * (covered + 0.5*partial) / decided")
+    else:
+        print(f"Not assessed — {result['reason']}")
+    return 0
+
+
 def cmd_summary(args):
     """Write a compact Markdown section for a host report (e.g. quality-repo-analysis).
 
@@ -225,6 +307,29 @@ def cmd_summary(args):
     if args.repos:
         lines += ["Coverage is for the component, which includes: "
                   + ", ".join(f"`{r}`" for r in args.repos) + ".", ""]
+    scored = report_mod.coverage_score(bugs)
+    if scored["assessed"]:
+        lines += [f"**Score:** {scored['score']}/10 — {scored['covered']} covered + "
+                  f"{scored['partial']} partial of {scored['decided']} decided "
+                  f"({scored['gap']} gaps).", ""]
+    else:
+        lines += [f"**Score:** not assessed — {scored['reason']}.", ""]
+    if args.previous:
+        previous = report_mod.load_records(args.previous)
+        comp = report_mod.compare_records(bugs, previous.get("bugs") or [])
+        actioned = comp["actioned"]
+        if actioned:
+            lines += ["**Actioned since the last run:** "
+                      + ", ".join(f"`{b['key']}` ({b['was']} → {b['now']})" for b in actioned), ""]
+        if comp["regressed"]:
+            lines += ["**Regressed since the last run:** "
+                      + ", ".join(f"`{b['key']}` ({b['was']} → {b['now']})"
+                                  for b in comp["regressed"]), ""]
+    linked = [b for b in bugs if b.get("actioned_by")
+              and str(b.get("verdict", "")).upper() in ("GAP", "PARTIAL")]
+    if linked:
+        lines += ["**Actioned via linked test PR (pending verification):** "
+                  + ", ".join(f"`{b.get('key')}`" for b in linked), ""]
     if not bugs:
         lines += ["**Not assessed** — no bugs were collected for this component.", ""]
     else:
@@ -503,6 +608,8 @@ def build_parser():
 
     p = sub.add_parser("report", help="render HTML/Markdown from verdict records")
     p.add_argument("--records", required=True)
+    p.add_argument("--previous", default=None,
+                   help="previous records.json; adds actioned/regressed sections")
     p.add_argument("--out", required=True)
     p.add_argument("--md", default=None)
     p.add_argument("--traced", default=None,
@@ -512,10 +619,32 @@ def build_parser():
     p.add_argument("--jira-base", default=report_mod.DEFAULT_JIRA)
     p.set_defaults(func=cmd_report)
 
+    p = sub.add_parser("linked-tests", help="flag gaps whose linked tickets add a merged test PR")
+    p.add_argument("--bugs", required=True, help="traced.json; gains actioned_by")
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_linked_tests)
+
+    p = sub.add_parser("compare", help="show verdict changes against a previous run")
+    p.add_argument("--current", required=True)
+    p.add_argument("--previous", default=None,
+                   help="previous records.json; defaults to the newest earlier run for the component")
+    p.add_argument("--out", default=None)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("score", help="score a run's bug coverage as a 0-10 metric")
+    p.add_argument("--records", required=True)
+    p.add_argument("--min-decided", type=int, default=5,
+                   help="below this many decided bugs the score is not assessed")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_score)
+
     p = sub.add_parser("summary", help="render a compact Markdown section for a host report")
     p.add_argument("--records", required=True)
     p.add_argument("--component", default=None)
     p.add_argument("--repos", nargs="*", default=[])
+    p.add_argument("--previous", default=None,
+                   help="previous records.json; adds an actioned line")
     p.add_argument("--out", default=None)
     p.set_defaults(func=cmd_summary)
 

@@ -22,9 +22,9 @@ Analyzes a repository's quality practices and provides actionable recommendation
 
 ## What It Analyzes
 
-This skill performs a comprehensive quality assessment across 8 dimensions:
+This skill performs a comprehensive quality assessment across 9 dimensions:
 
-### 1. Unit Tests (15%)
+### 1. Unit Tests (10%)
 - Test file detection: `*_test.go`, `*.spec.ts`, `*.test.ts`, `*_test.py`
 - Framework detection and usage patterns
 - Test-to-code ratio calculation
@@ -56,7 +56,7 @@ This skill performs a comprehensive quality assessment across 8 dimensions:
 - `--coverprofile` or `pytest-cov` usage in CI
 - Coverage gate enforcement
 
-### 6. CI/CD Automation (15%)
+### 6. CI/CD Automation (10%)
 - Workflow inventory and trigger mapping
 - PR-triggered vs. periodic job analysis
 - Concurrency control mechanisms
@@ -75,7 +75,7 @@ This skill performs a comprehensive quality assessment across 8 dimensions:
 - Test creation rule coverage
 - Rule quality assessment (comprehensive, actionable, framework-specific)
 
-## Additional Section: Historical Bug Coverage (not scored)
+## Additional Section: Historical Bug Coverage (10%)
 
 When Jira access and `gh` are available, the report also includes a historical bug coverage
 section for the **component** that owns the analyzed repository. It covers **backend bugs
@@ -85,12 +85,12 @@ bug recurred?* Each COVERED/PARTIAL verdict quotes the assertion that would fail
 carries a suggested fix. It is rendered **inside this report** — there is no separate bug
 report.
 
-- **Additive** — it does not change the 8-dimension score or `overall_score`.
-- **Optional** — skip with `--skip-history`.
-- **Degrades gracefully** — marked "not assessed" when Jira/`gh` is unavailable or no component
-  maps to the repo.
-- **Per-component** — the section names the repos the component includes, so a component-wide
-  result is not mistaken for a repo-only verdict.
+- **Score:** `10 × (COVERED + 0.5 × PARTIAL) / decided`, where `decided = COVERED + PARTIAL + GAP`.
+- **Not assessed:** fewer than 5 decided bugs, no component mapping, or no Jira/`gh` — omit the
+  dimension and renormalise the other weights. Never score it 0.
+- **Excluded:** NOT TESTABLE, UNKNOWN, waived (`bug-gap-not-applicable`) and CVE bugs do not count.
+- **Optional** — skip with `--skip-history` (then it is not assessed).
+- **Per-component** — the section names the repos the component includes.
 - Engine and procedure: `../bug-gap-auditor/SKILL.md` — the same engine the standalone
   `/bug-gap-auditor` command uses. There is no second implementation.
 
@@ -142,14 +142,15 @@ Each dimension is scored 0-10:
 - **0-3**: Critical gaps, major work required
 
 Overall score is weighted average:
-- Unit Tests: 15%
+- Unit Tests: 10%
 - Integration/E2E: 20%
 - Build Integration: 15%
 - Image Testing: 10%
 - Coverage Tracking: 10%
-- CI/CD Automation: 15%
+- CI/CD Automation: 10%
 - Static Analysis: 10%
 - Agent Rules: 5%
+- Historical Bug Coverage: 10%
 
 ## Implementation Details
 
@@ -175,7 +176,7 @@ The skill uses the Agent tool to:
 - Works best with Go, TypeScript/JavaScript, Python projects
 - Analyzes Kubernetes operators, web applications, and CLI tools
 - Python 3.6+ required for HTML report generation
-- The additional historical bug section needs Jira access (Atlassian MCP) and `gh`; without them it is marked "not assessed" and the quality score is unaffected
+- The additional historical bug section needs Jira access (Atlassian MCP) and `gh`; without them the dimension is marked "not assessed" and excluded from the weighted average
 
 ## Files
 

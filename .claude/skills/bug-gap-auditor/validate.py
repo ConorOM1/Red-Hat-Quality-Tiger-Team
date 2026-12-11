@@ -25,7 +25,7 @@ REASON_CODES = {
     "missing_evidence": "the ticket has no observable failure mode to judge",
 }
 
-_EXCLUDED_KINDS = ("noise", "not_a_bug", "open")
+_EXCLUDED_KINDS = ("noise", "not_a_bug", "open", "waived")
 
 # Phrases that mean the run skipped the bug. They must never reach a report.
 _SKIPPED = [

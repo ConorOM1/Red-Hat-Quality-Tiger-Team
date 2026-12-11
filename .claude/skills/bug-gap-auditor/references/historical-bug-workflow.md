@@ -20,7 +20,11 @@ One record per issue. `issuetype` and `status` drive classification and are requ
   "labels": ["..."],
   "description": "plain text",
   "comments": ["plain text", "..."],
-  "links": ["https://github.com/org/repo/pull/12"]
+  "links": ["https://github.com/org/repo/pull/12"],
+  "linked": [
+    {"key": "RHAI-20001", "status": "Closed", "summary": "Add a test for ...",
+     "pr_urls": ["https://github.com/org/repo/pull/123"]}
+  ]
 }
 ```
 
@@ -68,7 +72,8 @@ it. It puts "who opened this and which workflow produced it" in the evidence col
 difference between a ticket someone investigated and one a bot filed with no failure mode.
 
 `excluded` carries one entry per excluded population — CVE/GHSA, issue types other than Bug,
-open bugs. They are reported as counts with reasons, never as verdicts.
+open bugs. They are reported as counts with reasons, never as verdicts. Bugs labelled
+`bug-gap-not-applicable` are excluded from the run and are not rendered.
 
 ## Cloning
 

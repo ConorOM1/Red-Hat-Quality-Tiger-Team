@@ -32,6 +32,10 @@ returning nothing from one project is normal.
 Only Bug tickets are analysed — Tasks and Epics have no failure mode — and the filter is
 enforced in `classify()`, not just the JQL, so a hand-built `bugs.json` cannot smuggle one in.
 
+**Waivers.** A bug labelled `bug-gap-not-applicable` is excluded as waived: a person has decided
+no test gap applies. A comment should say why. Waived tickets are not shown in the report. Do not
+add the label yourself; only a person waives a ticket.
+
 **Detector-scoped views.** To report only bugs found by a given detector, add its label to the
 JQL — for example a team's Cypress view:
 
@@ -107,8 +111,21 @@ a run without them cannot trace repos.
 
 Persist to `bugs.json` with the fields listed in `references/historical-bug-workflow.md`.
 `issuetype` is required: a record without it is analysed rather than dropped — missing data is
-not proof the ticket is not a Bug — but collection must supply it. Discard the raw payload from
-context once the record is written.
+not proof the ticket is not a Bug — but collection must supply it. Also record `linked`: for
+every Jira issue link, its key, status, summary, and any PR URLs found in that ticket's
+comments. Discard the raw payload from context once the record is written.
+
+### Step 3b: Linked test PRs
+
+A person may file a separate ticket ("add a test for X") and link it to the gap bug. Find the
+merged test PRs on those closed linked tickets:
+
+```bash
+python3 "$CLI" linked-tests --bugs "$RUN/traced.json" --out "$RUN/traced.json"
+```
+
+This is a **proposed** actioned signal — a linked merged PR that adds a test file. The rerun's
+verdict is still the authority.
 
 ### Step 3: Trace each bug
 
@@ -140,6 +157,7 @@ Every bug also gets a **kind**, from `classify()`:
 | `noise` | **CVE / GHSA image and dependency updates only** | excluded from the report |
 | `not_a_bug` | Task, Story or Epic | excluded from the report |
 | `open` | a Bug still in New / To Do / In Progress / Review | excluded: not yet fixed |
+| `waived` | a Bug labelled `bug-gap-not-applicable` | excluded from the report |
 
 **Only closed bugs are analysed** — a bug can only recur if it was fixed. `Closed`, `Done`,
 `Resolved`, `Release Pending` and `Verified` count as closed. Open blockers answer a different
@@ -223,8 +241,10 @@ python3 "$CLI" report --records "$RUN/records.json" --traced "$RUN/traced.json" 
 `--traced` makes the render a completeness check: it exits non-zero and writes nothing if an
 analysed bug is unjudged, a rationale admits a skip, an UNKNOWN lacks a `reason_code`, or a
 COVERED/PARTIAL quotes no assertion. `--allow-incomplete` exists for debugging, not delivery.
-The render also carries each ticket's reporter and filing workflow from `traced.json` into the
-evidence column.
+Pass `--previous <earlier records.json>` to add **Actioned since the last run** and
+**Regressed since the last run** sections; `compare --current` finds the previous run for the
+component automatically. The render also carries each ticket's reporter and filing workflow
+from `traced.json` into the evidence column.
 
 **End the reply with a browser link, a status line and a next step** — serve the run directory
 so the URL is clickable, then say how many gap claims are unchecked and name the keys in the
