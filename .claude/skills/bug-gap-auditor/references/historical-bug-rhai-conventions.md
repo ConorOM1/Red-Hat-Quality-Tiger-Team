@@ -19,7 +19,7 @@ tickets like:
 
 - `[model-serving] Failed tests (upgrade gcp) - 2 tests`
 - `[ocpmcplo] Failed test: gateway-kuadrant/TestGatewayConformance/...` — one per failing test
-- `[TEST ONLY][IGNORE — NO ACTION REQUIRED] ... Slack blocker alert delivery verification`
+- `[TEST ONLY][IGNORE — NO ACTION NEEDED] ... Slack blocker alert delivery verification`
 - `Conforma violation: test.no_failed_tests (validate-fbc) in ...`
 - `aipcc-claudio quay.io/aipcc read credential is stale`
 - `[3.6 GA Blocker] Dashboard: fix CVEs ...`
