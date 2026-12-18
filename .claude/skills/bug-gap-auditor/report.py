@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 VERDICTS = ("COVERED", "PARTIAL", "GAP", "NOT TESTABLE", "OBSOLETE", "UNKNOWN")
 JIRA_HOSTS = ("issues.redhat.com", "redhat.atlassian.net")
-DEFAULT_JIRA = "https://issues.redhat.com"
+DEFAULT_JIRA = "https://redhat.atlassian.net"
 
 _SAFE_REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 _SAFE_PATH = re.compile(r"^[\w./-]+$")
@@ -102,7 +102,7 @@ def rollup(records):
 def coverage_score(records, min_decided=5):
     """Turn verdict counts into a 0-10 coverage score, or 'not assessed' when too few decided.
 
-    Partial coverage is worth half. NOT TESTABLE and UNKNOWN are outside the denominator: they
+    Partial coverage is worth half. OBSOLETE, NOT TESTABLE and UNKNOWN are outside the denominator: they
     say nothing about whether the team has tests for real failure modes.
     """
     counts = {}
@@ -182,14 +182,14 @@ def _comparison_html(data):
         if not items:
             continue
         rows = "".join(
-            f'<li><a href="{esc(_jira_url(DEFAULT_JIRA, i.get("key", "")))}" rel="noreferrer">'
-            f'{esc(i.get("key"))}</a> — {esc(i.get("summary", ""))} '
-            f'({esc(i["was"])} → {esc(i["now"])})'
-            + (f' — now covered by <code>{esc(i["test_path"])}:{esc(str(i.get("test_line")))}</code>'
+            f'<li><a href="{_esc(_jira_url(DEFAULT_JIRA, i.get("key", "")))}" rel="noreferrer">'
+            f'{_esc(i.get("key"))}</a> — {_esc(i.get("summary", ""))} '
+            f'({_esc(i["was"])} → {_esc(i["now"])})'
+            + (f' — now covered by <code>{_esc(i["test_path"])}:{_esc(str(i.get("test_line")))}</code>'
                if i.get("test_path") else "")
             + "</li>"
             for i in items)
-        sections.append(f'<section class="more"><h2>{esc(title)} ({len(items)})</h2>'
+        sections.append(f'<section class="more"><h2>{_esc(title)} ({len(items)})</h2>'
                         f"<ul>{rows}</ul></section>")
     return "".join(sections)
 
@@ -216,11 +216,11 @@ def _actioned_html(data):
     rows = ""
     for bug in items:
         for entry in bug["actioned_by"]:
-            files = ", ".join(f"<code>{esc(f)}</code>" for f in entry.get("test_files") or [])
-            rows += (f'<li><a href="{esc(_jira_url(DEFAULT_JIRA, bug.get("key", "")))}" '
-                     f'rel="noreferrer">{esc(bug.get("key"))}</a> — linked '
-                     f'<code>{esc(entry.get("jira"))}</code>; '
-                     f'<a href="{esc(entry.get("pr"))}" rel="noreferrer">{esc(entry.get("pr"))}</a> '
+            files = ", ".join(f"<code>{_esc(f)}</code>" for f in entry.get("test_files") or [])
+            rows += (f'<li><a href="{_esc(_jira_url(DEFAULT_JIRA, bug.get("key", "")))}" '
+                     f'rel="noreferrer">{_esc(bug.get("key"))}</a> — linked '
+                     f'<code>{_esc(entry.get("jira"))}</code>; '
+                     f'<a href="{_esc(entry.get("pr"))}" rel="noreferrer">{_esc(entry.get("pr"))}</a> '
                      f"adds {files}</li>")
     return (f'<section class="more"><h2>Actioned — linked test PR, pending verification '
             f'({len(items)})</h2><ul>{rows}</ul></section>')
@@ -544,7 +544,6 @@ def render_html(data, jira_base=DEFAULT_JIRA):
     records = data["bugs"]
     stats = rollup(records)
     title = data.get("component") or "All components"
-    esc = _esc
 
     def card(verdict):
         count = stats["counts"][verdict]
@@ -564,16 +563,16 @@ def render_html(data, jira_base=DEFAULT_JIRA):
         verdict = str(bug.get("verdict") or "UNKNOWN").upper()
         evidence = evidence_html(bug)
         link = _jira_url(jira_base, bug.get("key", ""))
-        checked = esc(bug.get("reviewed_by") or "—")
+        checked = _esc(bug.get("reviewed_by") or "—")
         if bug.get("review_stale"):
             checked += ' <span class="stale">stale</span>'
         rows.append(
             "<tr>"
-            f'<td><a href="{esc(link)}" rel="noreferrer">{esc(bug.get("key"))}</a></td>'
-            f'<td>{esc(bug.get("component") or "—")}</td>'
-            f'<td>{esc(bug.get("priority"))}</td>'
-            f'<td>{esc(bug.get("team") or "—")}</td>'
-            f'<td>{esc(bug.get("repo") or "—")}</td>'
+            f'<td><a href="{_esc(link)}" rel="noreferrer">{_esc(bug.get("key"))}</a></td>'
+            f'<td>{_esc(bug.get("component") or "—")}</td>'
+            f'<td>{_esc(bug.get("priority"))}</td>'
+            f'<td>{_esc(bug.get("team") or "—")}</td>'
+            f'<td>{_esc(bug.get("repo") or "—")}</td>'
             f"<td>{_badge(verdict)}</td>"
             f"<td>{evidence}</td>"
             f"<td>{checked}</td>"
@@ -582,12 +581,12 @@ def render_html(data, jira_base=DEFAULT_JIRA):
 
     not_testable_rows = "".join(
         "<tr>"
-        f'<td><a href="{esc(_jira_url(jira_base, bug.get("key", "")))}" rel="noreferrer">'
-        f'{esc(bug.get("key"))}</a></td>'
-        f'<td>{esc(bug.get("priority"))}</td>'
-        f'<td>{esc(bug.get("summary"))}</td>'
-        f'<td>{esc(bug.get("rationale"))}</td>'
-        f'<td>{esc(bug.get("suggestion") or "")}</td>'
+        f'<td><a href="{_esc(_jira_url(jira_base, bug.get("key", "")))}" rel="noreferrer">'
+        f'{_esc(bug.get("key"))}</a></td>'
+        f'<td>{_esc(bug.get("priority"))}</td>'
+        f'<td>{_esc(bug.get("summary"))}</td>'
+        f'<td>{_esc(bug.get("rationale"))}</td>'
+        f'<td>{_esc(bug.get("suggestion") or "")}</td>'
         "</tr>"
         for bug in excluded
     )
@@ -602,7 +601,7 @@ def render_html(data, jira_base=DEFAULT_JIRA):
 
     reviewed_note = ""
     if data.get("incomplete"):
-        items = "".join(f"<li>{esc(i)}</li>" for i in data["incomplete"][:10])
+        items = "".join(f"<li>{_esc(i)}</li>" for i in data["incomplete"][:10])
         reviewed_note += (
             f'<div class="incomplete"><strong>INCOMPLETE — {len(data["incomplete"])} '
             "problem(s).</strong> Rendered with --allow-incomplete; do not read the "
@@ -619,7 +618,7 @@ def render_html(data, jira_base=DEFAULT_JIRA):
         reviewed_note += f'<p class="draft">All {stats["gaps"]} gap claims checked by a reviewer.</p>'
 
     generated = data.get("generated_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
-    jql_html = (" · JQL <code>" + esc(data.get("jql")) + "</code>") if data.get("jql") else ""
+    jql_html = (" · JQL <code>" + _esc(data.get("jql")) + "</code>") if data.get("jql") else ""
     judged_pct = stats["covered_pct_of_decided"]
     judged_txt = "—" if judged_pct is None else f"{judged_pct}%"
     covered_n = stats["counts"]["COVERED"]
@@ -634,7 +633,7 @@ def render_html(data, jira_base=DEFAULT_JIRA):
     excluded_html = (
         '<p class="meta">Excluded: '
         + " · ".join(
-            f"{g.get('count', 0)} {esc(g.get('reason') or 'no reason recorded')}" for g in groups
+            f"{g.get('count', 0)} {_esc(g.get('reason') or 'no reason recorded')}" for g in groups
         )
         + "</p>"
     ) if groups else ""
@@ -642,7 +641,7 @@ def render_html(data, jira_base=DEFAULT_JIRA):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Recurrence coverage — {esc(title)}</title>
+<title>Recurrence coverage — {_esc(title)}</title>
 <style>
 :root{{--bg:#fff;--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--card:#f6f8fa;--link:#0969da}}
 @media (prefers-color-scheme: dark){{
@@ -678,8 +677,8 @@ code{{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}}
  padding:10px 14px;margin:12px 0;color:#b42318}}
 .incomplete ul{{margin:6px 0 0 18px;padding:0}}
 </style></head><body>
-<h1>Recurrence coverage — {esc(title)}</h1>
-<div class="meta">Generated {esc(generated)}{jql_html}</div>
+<h1>Recurrence coverage — {_esc(title)}</h1>
+<div class="meta">Generated {_esc(generated)}{jql_html}</div>
 {reviewed_note}
 <div class="cards">{cards}</div>
 <p class="meta">{total_n} blockers · {len(records)} analysed ·

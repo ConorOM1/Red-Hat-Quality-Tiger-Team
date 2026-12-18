@@ -1,6 +1,6 @@
 # Component registry
 
-One file: `references/historical_bug_components.json`. It maps a Jira component to the repository where that
+One file: `components.json` (at the skill root). It maps a Jira component to the repository where that
 component's code lives, so a bug can be traced when the ticket names no repo.
 
 It is one file on purpose. What must not be shared is the `repos` list — two components in

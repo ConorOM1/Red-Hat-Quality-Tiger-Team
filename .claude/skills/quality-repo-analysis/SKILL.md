@@ -24,58 +24,58 @@ Analyzes a repository's quality practices and provides actionable recommendation
 
 This skill performs a comprehensive quality assessment across 9 dimensions:
 
-### 1. Unit Tests (10%)
+### 1. Unit Tests
 - Test file detection: `*_test.go`, `*.spec.ts`, `*.test.ts`, `*_test.py`
 - Framework detection and usage patterns
 - Test-to-code ratio calculation
 - Test isolation patterns and best practices
 
-### 2. Integration/E2E Tests (20%)
+### 2. Integration/E2E Tests
 - `e2e/` and `integration/` directory presence and organization
 - Multi-version testing support
 - Cluster setup verification (Kind, Minikube, envtest)
 - Test scenario coverage and breadth
 
-### 3. Build Integration (15%)
+### 3. Build Integration
 - PR workflow Docker image building
 - Konflux build simulation
 - Operator manifest validation
 - Kustomize overlay verification
 
-### 4. Image Testing (10%)
+### 4. Image Testing
 - Dockerfile/Containerfile analysis and best practices
 - Multi-stage build usage
 - Base image selection and security
 - Runtime validation with Testcontainers
 - Multi-architecture support
 
-### 5. Coverage Tracking (10%)
+### 5. Coverage Tracking
 - `.codecov.yml` configuration
 - Coverage threshold enforcement
 - PR coverage reporting integration
 - `--coverprofile` or `pytest-cov` usage in CI
 - Coverage gate enforcement
 
-### 6. CI/CD Automation (10%)
+### 6. CI/CD Automation
 - Workflow inventory and trigger mapping
 - PR-triggered vs. periodic job analysis
 - Concurrency control mechanisms
 - Caching strategies and optimization
 - Test parallelization patterns
 
-### 7. Static Analysis (10%)
+### 7. Static Analysis
 - Linting configuration (golangci-lint, ESLint, ruff, etc.)
 - FIPS compatibility checks (crypto imports, build tags, base images)
 - Dependency alert configuration (Dependabot, Renovate)
 - Pre-commit hooks and enforcement
 
-### 8. Agent Rules (5%)
+### 8. Agent Rules
 - `CLAUDE.md` or `AGENTS.md` presence
 - `.claude/rules/` directory and rule files
 - Test creation rule coverage
 - Rule quality assessment (comprehensive, actionable, framework-specific)
 
-## Additional Section: Historical Bug Coverage (10%)
+### 9. Historical Bug Coverage
 
 When Jira access and `gh` are available, the report also includes a historical bug coverage
 section for the **component** that owns the analyzed repository. It covers **backend bugs
@@ -88,7 +88,10 @@ report.
 - **Score:** `10 × (COVERED + 0.5 × PARTIAL) / decided`, where `decided = COVERED + PARTIAL + GAP`.
 - **Not assessed:** fewer than 5 decided bugs, no component mapping, or no Jira/`gh` — omit the
   dimension and renormalise the other weights. Never score it 0.
-- **Excluded:** NOT TESTABLE, UNKNOWN, waived (`bug-gap-not-applicable`) and CVE bugs do not count.
+- **Excluded:** OBSOLETE, NOT TESTABLE, UNKNOWN, waived (`bug-gap-not-applicable`) and CVE bugs do not count.
+- **Remediation:** the report does not write tests. To plug a gap, run `/test-rules-generator`
+  for the repository (if it has no test rules yet), then add the suggested test; each gap links
+  to the test file where it belongs.
 - **Optional** — skip with `--skip-history` (then it is not assessed).
 - **Per-component** — the section names the repos the component includes.
 - Engine and procedure: `../bug-gap-auditor/SKILL.md` — the same engine the standalone

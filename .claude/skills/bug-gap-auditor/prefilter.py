@@ -251,7 +251,7 @@ def prefilter_all(traced_bugs, inventories, top=5):
         trace = bug.get("trace") or {}
         repo = (trace.get("repo") or "").lower()
         inventory = by_repo.get(repo)
-        if trace.get("kind") in ("noise", "not_a_bug", "open"):
+        if trace.get("kind") in ("noise", "not_a_bug", "open", "waived"):
             out.append({
                 "key": bug.get("key"),
                 "entities": entities(bug),

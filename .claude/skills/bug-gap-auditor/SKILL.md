@@ -134,12 +134,14 @@ CLI=.claude/skills/bug-gap-auditor/cli.py
 python3 "$CLI" trace --bugs "$RUN/bugs.json" --out "$RUN/traced.json"
 ```
 
-Signal order, first hit wins: `--repo` override → **repo URLs under the description's
-`### Source` heading** → fix-PR URL in comments/links → the ticket's own components, in Jira's
-order, against the registry → area labels → registry keywords. The Source block is what RHAI's
-CI filing template writes, and it is more reliable than a fix PR: it names the repo the run
-tested. A ticket with two components resolves to the first that has a registry entry, and is
-grouped under that component.
+Resolution order: `--repo` override → the ticket's Jira **component against the registry**
+(preferred when it maps) → within that component's repos, a `### Source` block repo or a fix-PR
+repo is used as evidence → area labels → registry keywords. A link in the description that
+points outside the component's repos is recorded as a **conflict**, not used to reroute; `trace`
+prints those conflicts. When no component maps, fall back to the Source block → fix-PR → labels
+→ keywords. The Source block is what RHAI's CI filing template writes, and it is more reliable
+than a fix PR: it names the repo the run tested. A ticket with two components resolves to the
+first that has a registry entry, and is grouped under that component.
 
 Then read each fix PR for the files it changed — a vague ticket plus a fix PR still names the
 file that broke, and Step 5 needs it:

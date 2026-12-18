@@ -14,6 +14,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -22,6 +23,8 @@ FIELDS = [
     "key", "summary", "description", "labels", "priority", "components",
     "status", "created", "comment", "issuelinks", "issuetype", "reporter",
 ]
+
+_PR_URL = re.compile(r"https?://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
 def _text(node):
@@ -43,15 +46,37 @@ def _text(node):
     return "".join(parts)
 
 
-def _links_from(issue):
-    links = []
-    raw = issue.get("fields", {}).get("issuelinks") or []
-    for link in raw:
+def _linked_from(issue):
+    """Linked tickets in the shape linked_tests expects: key, status, summary, pr_urls.
+
+    Atlassian issue-link payloads carry the other issue's key and a few fields — never a
+    `fields.url` — so the link has to be rebuilt from inwardIssue/outwardIssue.
+    """
+    out, seen = [], set()
+    for link in (issue.get("fields", {}).get("issuelinks") or []):
         for side in ("outwardIssue", "inwardIssue"):
-            url = ((link.get(side) or {}).get("fields") or {}).get("url")
-            if url:
-                links.append(url)
-    return links
+            other = link.get(side) or {}
+            key = other.get("key")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            fields = other.get("fields") or {}
+            out.append({
+                "key": key,
+                "status": (fields.get("status") or {}).get("name") or "",
+                "summary": fields.get("summary") or "",
+                "pr_urls": [],
+            })
+    return out
+
+
+def _pr_urls_in(text):
+    found = []
+    for match in _PR_URL.finditer(text or ""):
+        url = match.group(0).rstrip(".,);")
+        if url not in found:
+            found.append(url)
+    return found
 
 
 def normalise_issue(issue):
@@ -73,7 +98,8 @@ def normalise_issue(issue):
         "status": (fields.get("status") or {}).get("name"),
         "created": fields.get("created"),
         "comments": comments,
-        "links": _links_from(issue),
+        "links": [],
+        "linked": _linked_from(issue),
     }
 
 
@@ -91,6 +117,38 @@ def _request(server, user, token, path, payload):
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def _get(server, user, token, path):
+    url = server.rstrip("/") + path
+    request = urllib.request.Request(url, headers={
+        "Authorization": "Basic " + base64.b64encode(
+            f"{user}:{token}".encode("utf-8")).decode("ascii"),
+        "Accept": "application/json",
+    })
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _fill_linked_prs(bugs, server, user, token, max_lookups=50):
+    """Read each linked ticket's comments and attach any PR URLs. Best effort."""
+    cache, lookups = {}, 0
+    for bug in bugs:
+        for link in bug.get("linked") or []:
+            key = link.get("key")
+            if not key:
+                continue
+            if key not in cache:
+                if lookups >= max_lookups:
+                    return
+                lookups += 1
+                try:
+                    data = _get(server, user, token, f"/rest/api/3/issue/{key}?fields=comment")
+                    comments = ((data.get("fields") or {}).get("comment") or {}).get("comments") or []
+                    cache[key] = _pr_urls_in("\n".join(_text(c.get("body")) for c in comments))
+                except Exception:  # noqa: BLE001 - a failed lookup is not proof of anything
+                    cache[key] = []
+            link["pr_urls"] = cache[key]
 
 
 def fetch(jql, server=None, user=None, token=None, page_size=50, limit=None):
@@ -118,7 +176,9 @@ def fetch(jql, server=None, user=None, token=None, page_size=50, limit=None):
         token_next = result.get("nextPageToken")
         if not token_next:
             break
-    return [normalise_issue(issue) for issue in issues]
+    bugs = [normalise_issue(issue) for issue in issues]
+    _fill_linked_prs(bugs, server, user, token)
+    return bugs
 
 
 def main(argv=None):

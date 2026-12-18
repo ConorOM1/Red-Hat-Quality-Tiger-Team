@@ -298,22 +298,40 @@ def extract_sections(content: str, section_title: str) -> List[Dict[str, str]]:
     return items
 
 
-def extract_markdown_section(content: str, prefix: str):
-    """Return (heading, body) for the first '## <prefix>...' section, or ('', '')."""
+def extract_markdown_sections(content: str, prefix: str):
+    """Return [(heading, body)] for every '## <prefix>...' section."""
     pattern = rf'^## ({re.escape(prefix)}[^\n]*)\n(.*?)(?=^## |\Z)'
-    match = re.search(pattern, content, re.DOTALL | re.MULTILINE)
-    if not match:
-        return '', ''
-    return match.group(1).strip(), match.group(2).strip()
+    return [(match.group(1).strip(), match.group(2).strip())
+            for match in re.finditer(pattern, content, re.DOTALL | re.MULTILINE)]
 
 
 JIRA_BROWSE = "https://redhat.atlassian.net/browse/"
 
 
+_SAFE_HREF = re.compile(r'^(?:https?://|mailto:)', re.I)
+
+
+def _is_safe_href(url: str) -> bool:
+    """Only http(s), mailto, or a plain relative path may become a link."""
+    url = url.strip()
+    if not url or url.startswith('//'):
+        return False
+    if _SAFE_HREF.match(url):
+        return True
+    # A relative path has no scheme separator; anything with ':' is untrusted.
+    return ':' not in url
+
+
 def _inline_md(text: str) -> str:
     text = escape(text)
-    text = re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)',
-                  r'<a href="\2" target="_blank" rel="noopener">\1</a>', text)
+
+    def _link(match):
+        label, url = match.group(1), match.group(2)
+        if _is_safe_href(url):
+            return f'<a href="{url}" target="_blank" rel="noopener">{label}</a>'
+        return label
+
+    text = re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', _link, text)
     # Backticked Jira keys become links; other backticks become code.
     text = re.sub(
         r'`((?:RHAI|RHOAIENG)-\d+)`',
@@ -432,18 +450,20 @@ _COVERAGE_CSS = """<style>
 
 
 def render_markdown_section(content: str, prefix: str) -> str:
-    """Render an appended Markdown section as a collapsible card, or '' when absent."""
-    heading, body = extract_markdown_section(content, prefix)
-    if not body:
-        return ''
-    return f'''<div class="section">
+    """Render every appended Markdown section as a collapsible card."""
+    rendered = []
+    for heading, body in extract_markdown_sections(content, prefix):
+        if not body:
+            continue
+        rendered.append(f'''<div class="section">
                 <h2 class="section-title" onclick="toggleSection(this)">
                     {escape(heading)}
                     <span class="toggle-icon">▼</span>
                 </h2>
                 <div class="section-content"><div class="coverage-summary">{_COVERAGE_CSS}
 {markdown_block_to_html(body)}</div></div>
-            </div>'''
+            </div>''')
+    return "\n".join(rendered)
 
 
 def extract_recommendations(content: str) -> Dict[str, List[str]]:

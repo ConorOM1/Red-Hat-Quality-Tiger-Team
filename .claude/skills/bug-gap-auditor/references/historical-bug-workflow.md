@@ -1,5 +1,7 @@
 # Run mechanics
 
+All commands below assume `CLI=.claude/skills/bug-gap-auditor/cli.py`; set it once before running them.
+
 Operational detail for historical-bug-coverage. SKILL.md states the rules; this file holds the exact
 shapes, commands and templates. Load it when you are actually running or reviewing a run.
 
@@ -95,7 +97,7 @@ record the reason.
 ## Fix PR files
 
 ```bash
-python3 scripts/historical_bug_coverage/cli.py pr-files --bugs "$RUN/traced.json" --out "$RUN/traced.json" \
+python3 "$CLI" pr-files --bugs "$RUN/traced.json" --out "$RUN/traced.json" \
   --cache .bug-gap-auditor/cache/pr-files.json
 ```
 
@@ -119,8 +121,8 @@ Only `resolved` and `resolved_unprofiled` proceed to inventory.
 ## Report and delivery
 
 ```bash
-python3 scripts/historical_bug_coverage/cli.py report --records "$RUN/records.json" --traced "$RUN/traced.json" \
-  --out "$RUN/report.html" --md "$RUN/report.md"
+python3 "$CLI" report --records "$RUN/records.json" --traced "$RUN/traced.json" \
+ --out "$RUN/report.html" --md "$RUN/report.md"
 ```
 
 Serve the run directory so the link opens in a browser:
@@ -163,11 +165,11 @@ percentage — "1 gap unchecked" tells someone what to do, "50% covered" does no
 ## Review
 
 ```bash
-python3 scripts/historical_bug_coverage/cli.py review --records "$RUN/records.json" --next
-python3 scripts/historical_bug_coverage/cli.py review --records "$RUN/records.json" --key RHAI-19600 --result correct --by conor
-python3 scripts/historical_bug_coverage/cli.py review --records "$RUN/records.json" --key RHAI-21655 --result wrong \
+python3 "$CLI" review --records "$RUN/records.json" --next
+python3 "$CLI" review --records "$RUN/records.json" --key RHAI-19600 --result correct --by conor
+python3 "$CLI" review --records "$RUN/records.json" --key RHAI-21655 --result wrong \
     --verdict COVERED --note "asserted in merge_deployments_test.go" --by conor
-python3 scripts/historical_bug_coverage/cli.py review --records "$RUN/records.json" --list
+python3 "$CLI" review --records "$RUN/records.json" --list
 ```
 
 Answers are also written to `.bug-gap-auditor/reviews.json`, keyed by bug and repo.
@@ -175,7 +177,7 @@ Answers are also written to `.bug-gap-auditor/reviews.json`, keyed by bug and re
 **Do not run `--apply` unless the user asks for it.** A fresh run must show a fresh draft.
 
 ```bash
-python3 scripts/historical_bug_coverage/cli.py review --records "$RUN/records.json" --apply
+python3 "$CLI" review --records "$RUN/records.json" --apply
 ```
 
 When asked for, it copies answers forward and marks any whose repository revision has changed as

@@ -116,13 +116,13 @@ def source_block(bug):
 
 
 def source_repos(bug):
-    """Repos named by the Source block, falling back to any repo URL in the description."""
+    """Repos named by the description's Source block.
+
+    Only an explicit Source heading is trusted. Any other URL in the description may be a CI
+    run, a related PR or another repo's log, so it is not used to pick the audited repo.
+    """
     block = source_block(bug)
-    if block:
-        found = repos_in(block)
-        if found:
-            return found
-    return repos_in(bug.get("description") or "")
+    return repos_in(block) if block else []
 
 
 def pr_repos(bug):
@@ -248,8 +248,60 @@ def trace(bug, profiles, override=None):
         for name in _profile_repos(profile):
             by_repo.setdefault(name.lower(), []).append(profile)
 
-    # 2. the Source block — the strongest signal on RHAI tickets
+    # 2. A mapped Jira component is the primary signal. Ticket links are evidence *within*
+    # that component's repos; a link to a different repo is a conflict, not an override.
+    component_profile = None
+    component_name = None
+    for component in components:
+        hits = [p for p in profiles
+                if component.lower() in [x.lower() for x in p["jira_components"]]]
+        if len(hits) == 1:
+            component_profile, component_name = hits[0], component
+            break
+        if len(hits) > 1:
+            return attach(_result(
+                "ambiguous",
+                f"component '{component}' matches several registry entries: "
+                + ", ".join(p["team"] for p in hits),
+                candidates=[r["name"] for p in hits for r in p["repos"]],
+            ))
+
     from_source = source_repos(bug)
+    found = pr_repos(bug)
+
+    if component_profile is not None:
+        mapped = [r.lower() for r in _profile_repos(component_profile)]
+        mentioned = _dedupe(list(from_source) + repos_in(bug.get("description") or ""))
+        conflict = [r for r in mentioned if r.lower() not in mapped]
+        for candidate in from_source:
+            if candidate.lower() in mapped:
+                return attach(_result(
+                    "resolved", "repository named in the description's Source block",
+                    component_profile, candidate, "source_block", "high",
+                    candidates=from_source,
+                    guest=[r for r in from_source if r.lower() not in mapped],
+                ))
+            conflict.append(candidate)
+        for candidate in found:
+            if candidate.lower() in mapped:
+                return attach(_result(
+                    "resolved", "fix PR reference", component_profile,
+                    candidate, "fix_pr", "high"))
+            conflict.append(candidate)
+        result = attach(_result(
+            "resolved", f"issue component '{component_name}' matched the registry",
+            component_profile, _profile_repos(component_profile)[0],
+            "jira_component", "medium",
+            candidates=_dedupe(conflict), guest=_dedupe(conflict)))
+        result["component"] = component_name
+        if conflict:
+            result["conflict"] = _dedupe(conflict)
+            result["reason"] = (result["reason"] + "; ticket links "
+                                + ", ".join(_dedupe(conflict))
+                                + " — recorded as evidence, not used")
+        return result
+
+    # 3. No mapped component: fall back to the ticket's own evidence.
     if from_source:
         repo, guest = pick_code_repo(from_source)
         owners = by_repo.get(repo.lower(), [])
@@ -265,8 +317,7 @@ def trace(bug, profiles, override=None):
             profile, repo, "source_block", "high", candidates=from_source, guest=guest,
         ))
 
-    # 3. fix PR
-    found = pr_repos(bug)
+    # 4. fix PR
     if not profiles:
         if found:
             repo, guest = pick_code_repo(found)
@@ -299,30 +350,8 @@ def trace(bug, profiles, override=None):
             "resolved", "fix PR reference", profile, in_profile[0], "fix_pr", "high"
         ))
 
-    # 4. the ticket's components, in Jira's order. The first one is the owning component, so a
-    # ticket carrying Dashboard *and* Platform resolves to Dashboard, not to "ambiguous".
-    for component in components:
-        hits = [
-            p for p in profiles
-            if component.lower() in [x.lower() for x in p["jira_components"]]
-        ]
-        if len(hits) == 1:
-            profile = hits[0]
-            result = attach(_result(
-                "resolved", f"issue component '{component}' matched the registry",
-                profile, _profile_repos(profile)[0], "jira_component", "medium",
-            ))
-            # Group by the component that owns the repo, not by whichever Jira lists first:
-            # a ticket filed under DevOps *and* MLflow belongs with MLflow's numbers.
-            result["component"] = component
-            return result
-        if len(hits) > 1:
-            return attach(_result(
-                "ambiguous",
-                f"component '{component}' matches several registry entries: "
-                + ", ".join(p["team"] for p in hits),
-                candidates=[r["name"] for p in hits for r in p["repos"]],
-            ))
+    # 4. the ticket's components were already checked above; a component that maps to one
+    # profile returns there, so anything reaching this point has no mapped component.
 
     labels = [label.lower() for label in (bug.get("labels") or [])]
     label_hits = [

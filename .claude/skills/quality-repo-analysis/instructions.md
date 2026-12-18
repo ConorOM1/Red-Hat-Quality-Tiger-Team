@@ -40,6 +40,8 @@ This ensures the files are written to the correct location and permissions are p
 
 ## Process
 
+Dimension weights live in `SKILL.md` › **Scoring Criteria**; this file does not restate them.
+
 ### Step 0: Pre-flight Checks
 
 **CRITICAL**: Verify Python dependencies before starting the analysis.
@@ -88,7 +90,7 @@ Analyze `.github/workflows/` or equivalent CI configuration:
    - Multi-architecture support
    - Build caching and optimization
 
-**What We Check (CI/CD Automation dimension, 15% weight):**
+**What We Check (CI/CD Automation dimension):**
 - Files: `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `.gitlab-ci.yml`, `Jenkinsfile`, `Taskfile.yml`
 - Patterns: `Makefile` test/build targets, `on: pull_request`, `on: schedule`
 - CI grep: `concurrency:`, `cache:`, `strategy:` (matrix), `runs-on:`, `timeout-minutes:`
@@ -124,23 +126,23 @@ Examine test files and configuration:
 
 **What We Check (this step feeds three dimensions):**
 
-*Unit Tests (15% weight):*
+*Unit Tests:*
 - Files: `*_test.go`, `*.spec.ts`, `*.test.ts`, `*_test.py`, `*.spec.js`, `*.test.js`
 - Config: `pytest.ini`, `vitest.config.*`, `jest.config.*`, `go.mod` (test dependencies)
 - Patterns: test-to-code file ratio, testing framework detection, test isolation (`t.Parallel()`, `beforeEach`)
 
-*Integration/E2E (20% weight):*
+*Integration/E2E:*
 - Directories: `e2e/`, `integration/`, `test/e2e/`, `tests/integration/`, `test/integration/`
 - Cluster setup: `Kind`, `Minikube`, `envtest`, `setup-envtest`
 - Multi-version: matrix strategies testing multiple K8s/OCP versions
 - Patterns: `testcontainers`, `docker-compose` in test context, `ginkgo`, `cypress`, `playwright`
 
-*Coverage Tracking (10% weight):*
+*Coverage Tracking:*
 - Files: `.codecov.yml`, `codecov.yml`, `.coveragerc`, `coveralls.yml`
 - CI grep: `--coverprofile`, `pytest-cov`, `--coverage`, `coverageThreshold`, `coverage-minimum`
 - PR reporting: `codecov/codecov-action`, coverage comment bots, threshold enforcement
 
-### Step 3c: Historical Bug Coverage (additional, not scored)
+### Step 3c: Historical Bug Coverage (scored)
 
 Run this after Step 3 unless `--skip-history` was passed. It uses the standalone
 `bug-gap-auditor` engine — do not reimplement it. Requires Jira (Atlassian MCP) and `gh`. If
@@ -171,8 +173,8 @@ link a separate bug report; the quality report is the deliverable.
    python3 .claude/skills/bug-gap-auditor/cli.py score --records <run>/records.json --min-decided 5
    ```
    - If assessed, add a scorecard entry `Historical Bug Coverage` with the score and status
-     `"X covered + Y partial of Z decided (N gaps)"`, and include it at 10% in
-     `overall_score`.
+     `"X covered + Y partial of Z decided (N gaps)"`, and include it at its weight in
+     `SKILL.md` › **Scoring Criteria** when computing `overall_score`.
    - If not assessed, **omit** the dimension from the scorecard and renormalise the other
      weights (never score it 0).
 
@@ -229,7 +231,7 @@ Review linting, FIPS compliance, and dependency management:
    - This is a binary check: present or absent. No quality judgment on config depth beyond ecosystem coverage
    - Auto-merge policies for patch/minor updates
 
-**What We Check (Static Analysis dimension, 10% weight):**
+**What We Check (Static Analysis dimension):**
 - Files: `.golangci.yaml`, `.golangci.yml`, `.eslintrc.*`, `eslint.config.*`, `ruff.toml`, `.flake8`, `mypy.ini`, `.pre-commit-config.yaml`
 - Patterns: `.github/dependabot.yml`, `renovate.json`, `.renovaterc`, `.renovaterc.json`
 - Source grep: `crypto/md5`, `crypto/des`, `crypto/rc4`, `math/rand`, `hashlib.md5`, `Crypto.Cipher.Blowfish`, `Crypto.Cipher.DES`, `Crypto.Cipher.ARC4`
@@ -269,7 +271,7 @@ Review linting, FIPS compliance, and dependency management:
 - No operator integration testing
 - Build issues discovered post-merge
 
-**What We Check (Build Integration dimension, 15% weight):**
+**What We Check (Build Integration dimension):**
 - Files: `.github/workflows/*.yml` (PR-triggered), `Makefile`, `Dockerfile`, `Containerfile`
 - Patterns: `kustomize build`, `kubectl apply --dry-run`, `kind create cluster`, `minikube start`
 - CI grep: `docker build`, `podman build`, `make build`, `go build`, `make docker-build`
@@ -292,7 +294,7 @@ Analyze image build and testing:
    - Deployment testing (Kind, Minikube)
    - Container health checks and readiness probes
 
-**What We Check (Image Testing dimension, 10% weight):**
+**What We Check (Image Testing dimension):**
 - Files: `Dockerfile`, `Containerfile`, `.dockerignore`, `docker-compose.yml`, `docker-compose.test.yml`
 - Patterns: multi-stage builds (`FROM ... AS`), base image selection (`FROM ubi`, `FROM alpine`, `FROM golang`)
 - CI grep: `testcontainers`, `kind load docker-image`, `docker run`, `podman run`
@@ -327,7 +329,7 @@ Check for existing Claude Code agent rules and test automation guidance:
    - Lack of examples
    - No quality gates/checklists
 
-**What We Check (Agent Rules dimension, 5% weight):**
+**What We Check (Agent Rules dimension):**
 - Files: `CLAUDE.md`, `AGENTS.md` (root), `.claude/rules/*.md`, `.claude/skills/*/SKILL.md`
 - Directories: `.claude/`, `.claude/rules/`, `.claude/skills/`
 - Content check: test creation rules (unit, e2e, integration), framework-specific examples, quality gate checklists

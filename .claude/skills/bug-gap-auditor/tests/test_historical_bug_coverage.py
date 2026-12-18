@@ -20,8 +20,8 @@ SCRIPTS = HERE.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import inventory as inventory_mod  # noqa: E402
+import jira_source as jira_source_mod  # noqa: E402
 import linked_tests as linked_tests_mod  # noqa: E402
-import pr_files as pr_files_mod  # noqa: E402
 import prefilter as prefilter_mod  # noqa: E402
 import profiles as profiles_mod  # noqa: E402
 import report as report_mod  # noqa: E402
@@ -65,6 +65,15 @@ class PipelineTest(unittest.TestCase):
         result = trace_repo.trace(bug, [])
         self.assertEqual(result["signal"], "source_block")
         self.assertEqual(result["repo"], "opendatahub-io/opendatahub-operator")
+
+    def test_component_mapping_beats_an_unrelated_description_link(self):
+        bug = dict(self.bugs[0])
+        bug["comments"] = []
+        bug["description"] = "see https://github.com/other-org/dashboard/actions/runs/1"
+        result = trace_repo.trace(bug, self.profiles)
+        self.assertEqual(result["repo"], "opendatahub-io/odh-model-controller")
+        self.assertEqual(result["signal"], "jira_component")
+        self.assertIn("other-org/dashboard", result["conflict"])
 
     # --- classification --------------------------------------------------
 
@@ -324,6 +333,14 @@ class SummarySectionTest(unittest.TestCase):
         self.assertIn("needs_triage", text)
         self.assertIn("opendatahub-io/feast-module-operator", text)
 
+    def test_summary_normalises_verdict_case(self):
+        text = self._summary({"component": "X", "bugs": [
+            {"key": "A", "verdict": "covered", "summary": "a"},
+            {"key": "B", "verdict": "Gap", "summary": "b"},
+        ]})
+        self.assertIn("1 covered", text)
+        self.assertIn("1 gap", text)
+
 class SuggestionRenderingTest(unittest.TestCase):
     def test_gap_suggestion_appears_in_both_reports(self):
         data = {"bugs": [{"key": "RHAI-1", "verdict": "GAP",
@@ -389,6 +406,42 @@ class LinkedTestTest(unittest.TestCase):
         found = linked_tests_mod.linked_test_prs(bug, runner=runner)
         self.assertEqual(found[0]["jira"], "B")
         self.assertEqual(found[0]["test_files"], ["pkg/x_test.go"])
+
+class JiraSourceTest(unittest.TestCase):
+    def test_issue_links_become_linked_tickets(self):
+        issue = {"key": "RHAI-1", "fields": {
+            "summary": "parent", "issuetype": {"name": "Bug"}, "status": {"name": "Closed"},
+            "issuelinks": [
+                {"type": {"name": "Related"}, "outwardIssue": {"key": "RHAI-2", "fields": {
+                    "summary": "Add a test", "status": {"name": "Closed"},
+                    "issuetype": {"name": "Bug"}}}},
+                {"type": {"name": "Cloners"}, "inwardIssue": {"key": "RHAI-3", "fields": {
+                    "summary": "clone", "status": {"name": "Done"},
+                    "issuetype": {"name": "Bug"}}}},
+            ]}}
+        bug = jira_source_mod.normalise_issue(issue)
+        self.assertEqual([l["key"] for l in bug["linked"]], ["RHAI-2", "RHAI-3"])
+        self.assertEqual(bug["linked"][0]["status"], "Closed")
+        self.assertEqual(bug["linked"][1]["status"], "Done")
+        self.assertEqual(jira_source_mod._pr_urls_in(
+            "see https://github.com/o/r/pull/12."), ["https://github.com/o/r/pull/12"])
+
+
+class RenderComparisonTest(unittest.TestCase):
+    def test_html_renders_comparison_and_actioned(self):
+        data = {
+            "bugs": [{"key": "A", "verdict": "GAP", "summary": "s",
+                      "actioned_by": [{"jira": "B",
+                                       "pr": "https://github.com/o/r/pull/1",
+                                       "test_files": ["x_test.go"]}]}],
+            "comparison": {"actioned": [{"key": "A", "summary": "s", "was": "GAP",
+                                         "now": "COVERED", "test_path": "x_test.go",
+                                         "test_line": 1}]},
+        }
+        html = report_mod.render_html(data)
+        self.assertIn("Actioned since the last run", html)
+        self.assertIn("linked test PR", html)
+
 
 if __name__ == "__main__":
     unittest.main()

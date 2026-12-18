@@ -83,6 +83,11 @@ def cmd_trace(args):
         print("without a repo:")
         for bug in unresolved:
             print(f"  {bug.get('key')}: {bug['trace']['status']} — {bug['trace']['reason']}")
+    conflicts = [b for b in traced if b["trace"].get("conflict")]
+    if conflicts:
+        print("conflicts (component mapping wins; links kept as evidence):")
+        for bug in conflicts:
+            print(f"  {bug.get('key')}: {', '.join(bug['trace']['conflict'])}")
     return 0
 
 
@@ -293,14 +298,15 @@ def cmd_summary(args):
     bugs = data.get("bugs") or []
     counts, reasons = {}, {}
     for bug in bugs:
-        verdict = bug.get("verdict") or "UNKNOWN"
+        verdict = str(bug.get("verdict") or "UNKNOWN").upper()
         counts[verdict] = counts.get(verdict, 0) + 1
         if verdict == "UNKNOWN":
             code = bug.get("reason_code") or "unspecified"
             reasons[code] = reasons.get(code, 0) + 1
     covered = counts.get("COVERED", 0)
     decided = covered + counts.get("PARTIAL", 0) + counts.get("GAP", 0)
-    gaps = sorted((b for b in bugs if b.get("verdict") == "GAP"), key=lambda b: b.get("key", ""))
+    gaps = sorted((b for b in bugs if str(b.get("verdict", "")).upper() == "GAP"),
+                  key=lambda b: b.get("key", ""))
     component = args.component or data.get("component") or "(unknown component)"
 
     lines = [f"## Historical Bug Coverage — {component}", ""]
@@ -343,7 +349,7 @@ def cmd_summary(args):
             lines.append(
                 f"**Decided:** {covered} covered, {counts.get('PARTIAL', 0)} partial, "
                 f"{counts.get('GAP', 0)} gap of {decided} ({pct:.0f}% covered). "
-                "NOT TESTABLE and UNKNOWN are excluded from the denominator.")
+                "OBSOLETE, NOT TESTABLE and UNKNOWN are excluded from the denominator.")
         else:
             lines.append("**Decided:** none — no bug could be judged.")
         lines.append("")
@@ -351,6 +357,10 @@ def cmd_summary(args):
             lines.append("**UNKNOWN reasons:** "
                          + ", ".join(f"{k} ({v})" for k, v in sorted(reasons.items())))
             lines.append("")
+        if gaps:
+            lines += ["**How to act on a gap:** run `/test-rules-generator` for this repository "
+                      "if it has no test rules yet, then add the suggested test; each gap links "
+                      "to the file where it belongs.", ""]
         if gaps:
             lines.append("**Gaps**")
             lines.append("")
